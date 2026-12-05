@@ -102,7 +102,6 @@ jobs:
         echo "BUILD_TIME=$(TZ=Asia/Dhaka date "+%Y%m%d%H%M")" >> $GITHUB_ENV
         sudo apt-get update
         sudo apt-get install -y bc bison build-essential ccache curl flex g++-multilib gcc-multilib git git-lfs gnupg gperf imagemagick lib32ncurses-dev lib32readline-dev lib32z1-dev liblz4-tool libncurses6 libncurses-dev libsdl1.2-dev libssl-dev libwxgtk3.2-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev
-        sudo apt-get install -y binutils-aarch64-linux-gnu binutils-arm-linux-gnueabi gcc-aarch64-linux-gnu     
         mkdir -p $GITHUB_WORKSPACE/kernel_workspace
 
     - name: Install python2
@@ -244,6 +243,21 @@ jobs:
         if [ ${{ env.KSU_REVERT }} = true ]; then
             git apply $GITHUB_WORKSPACE/patches/KSU_REVERT.patch
         fi
+
+    - name: Apply SUSFS inline hooks
+      if: env.ENABLE_KERNELSU == 'true' && env.SUSFS_INLINE_HOOK == 'true'
+      run: |
+        cd $GITHUB_WORKSPACE/kernel_workspace/android-kernel
+        if [ "${{ env.KSU_HOOKS_PATCH }}" = "true" ] || [ "${{ env.ADD_KPROBES_CONFIG }}" = "true" ]; then
+            echo "SUSFS_INLINE_HOOK tidak boleh dipakai bersama KSU_HOOKS_PATCH / ADD_KPROBES_CONFIG"
+            exit 1
+        fi
+        python3 $GITHUB_WORKSPACE/patches/susfs_inline_hook.py .
+        DEFCONFIG=arch/${{ env.KERNEL_ARCH }}/configs/${DEVICE}_defconfig
+        for opt in CONFIG_KSU CONFIG_KSU_SUSFS; do
+            sed -i "/^# ${opt} is not set/d; /^${opt}=/d" $DEFCONFIG
+            echo "${opt}=y" >> $DEFCONFIG
+        done
 
     - name: Setup Configuration for kernel
       run: |
