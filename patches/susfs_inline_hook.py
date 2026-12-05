@@ -215,9 +215,21 @@ HOOK_SETRESUID = [
 # hunk per file
 # Tiap fungsi: terima `lines`, ubah di tempat, return True kalau berubah.
 # --------------------------------------------------------------------------
+def first_code_line(lines):
+    """Indeks baris kode pertama (bukan #preprocessor / komentar / kosong)."""
+    for i, l in enumerate(lines):
+        if re.match(r"[A-Za-z_]", l):
+            return i
+    return len(lines)
+
+
 def add_include(lines):
-    if any("susfs_def.h" in l for l in lines):
-        return False
+    # Include yang sudah ada TAPI letaknya di bawah (mis. dari patch SUSFS di akhir
+    # file) tidak dihitung: hook kita dipakai sebelum baris itu. Include ganda aman
+    # karena susfs_def.h punya include guard (dicek di preflight).
+    for i in range(first_code_line(lines)):
+        if "susfs_def.h" in lines[i]:
+            return False
     for pat in (r"^#include <asm/", r'^#include "'):
         i = find(lines, pat)
         if i >= 0:
@@ -448,7 +460,11 @@ def preflight(root):
     m = re.search(r'^#define\s+SUSFS_VERSION\s+"?([^"\s]+)"?', read(root, "include/linux/susfs.h"), re.M)
     if m:
         ver = m.group(1)
-    blob = read(root, "include/linux/susfs_def.h") + read(root, "include/linux/susfs.h")
+    defh = read(root, "include/linux/susfs_def.h")
+    if not re.search(r"^\s*#\s*pragma\s+once|^\s*#\s*ifndef\s+\w+\s*\n\s*#\s*define\s+\w+", defh, re.M):
+        errs.append("susfs_def.h tidak punya include guard; include ganda akan error. "
+                    "Tambahkan guard (#ifndef/#define/#endif) dulu.")
+    blob = defh + read(root, "include/linux/susfs.h")
     if "susfs_is_current_proc_no_su" not in blob:
         hint = sorted(set(re.findall(r"susfs_\w*no_su\w*", blob)))
         errs.append("susfs_is_current_proc_no_su() tidak ada di SUSFS ini. Hook exec/faccessat/stat "
